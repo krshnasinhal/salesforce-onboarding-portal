@@ -124,7 +124,17 @@ Implemented in `EmployeeTrigger` → `EmployeeTriggerHandler` → `OnboardingTas
 
 ## 2. HR intake Screen Flow
 
-Collects the new hire's details (Department as a picklist choice set) and creates the Employee record. Task generation is handled by the trigger, so tasks are generated identically whether the employee is created via the flow, the New button, or a data import.
+**Steps:** Run **HR Employee Onboarding**.
+
+| Step | What happens |
+|---|---|
+| 1. New Hire Details | HR enters Name, Email, Department (picklist), Joining Date and Manager (user lookup) |
+| *Get Manager* / *Get Active Template* | The flow looks up the Manager's name and **auto-selects the template**: active templates for the department, highest Version first (the same rule the Apex generator uses) |
+| 2. Confirm | Shows a summary and the template that will be used, or a warning if the department has no active template. HR can go **Back** to fix anything, then **Submit** |
+| *Create Employee* | Creates the Employee record |
+| 3. Done | Confirms the hire was added |
+
+Creating the Employee fires `EmployeeTrigger`, so tasks are generated, assigned and emailed exactly the same way whether the employee comes from this flow, the New button, or a data import. The flow only collects and confirms; it doesn't duplicate the generation logic.
 
 ---
 

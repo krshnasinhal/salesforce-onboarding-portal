@@ -16,7 +16,7 @@ When HR creates a new employee, the app generates a checklist of onboarding task
 - **Record-level security** — Employees and Documents are Private. HR sees everything through a group sharing rule; Managers and task owners see only the new hires they're involved with.
 - **Live progress tracker (LWC)** — Progress bar and tasks grouped by type with owners. Updates immediately when tasks change, without reloading the page.
 - **Template versioning** — Templates have *Version* and *Active* fields, so HR can roll out a new checklist without editing the old one.
-- **HR intake flow** — A Screen Flow lets HR create a new employee through a guided form.
+- **HR intake flow** — A 3-step Screen Flow (details incl. Manager → confirm with the auto-selected template → done) creates the employee and triggers the automation.
 - **Reports & dashboard** — Open/overdue tasks by type and average time-to-onboard by department, on a dashboard that runs as the viewer.
 
 ## Data model
@@ -82,7 +82,7 @@ force-app/main/default/
 ├── triggers/        Apex triggers
 ├── lwc/             Lightning Web Component (onboardingProgressTracker)
 ├── objects/         Custom objects, fields and the Apex sharing reason
-├── flows/           HR intake Screen Flow
+├── flows/           HR intake Screen Flow (3 steps)
 ├── reports/         Onboarding reports
 ├── dashboards/      HR Onboarding Dashboard
 ├── groups/          Onboarding HR public group

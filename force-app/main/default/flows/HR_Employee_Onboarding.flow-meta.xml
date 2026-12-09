@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Flow xmlns="http://soap.sforce.com/2006/04/metadata" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
     <apiVersion>67.0</apiVersion>
+    <description>HR intake: collect the new hire's details (including Manager), auto-select the department's highest active onboarding template, confirm, then create the Employee. Creating the Employee fires EmployeeTrigger, which generates and assigns the onboarding tasks.</description>
     <dynamicChoiceSets>
         <name>Department_Choices</name>
         <dataType>Picklist</dataType>
@@ -10,6 +11,12 @@
         <picklistObject>Employee__c</picklistObject>
     </dynamicChoiceSets>
     <environments>Default</environments>
+    <formulas>
+        <description>True when an active template was found for the chosen department.</description>
+        <name>HasTemplate</name>
+        <dataType>Boolean</dataType>
+        <expression>NOT(ISBLANK({!Get_Template.Id}))</expression>
+    </formulas>
     <interviewLabel>HR Employee Onboarding {!$Flow.CurrentDateTime}</interviewLabel>
     <label>HR Employee Onboarding</label>
     <processMetadataValues>
@@ -36,6 +43,9 @@
         <label>Create Employee</label>
         <locationX>0</locationX>
         <locationY>0</locationY>
+        <connector>
+            <targetReference>Done</targetReference>
+        </connector>
         <inputAssignments>
             <field>Department__c</field>
             <value>
@@ -55,6 +65,12 @@
             </value>
         </inputAssignments>
         <inputAssignments>
+            <field>Manager__c</field>
+            <value>
+                <elementReference>Manager_Lookup.recordId</elementReference>
+            </value>
+        </inputAssignments>
+        <inputAssignments>
             <field>Name</field>
             <value>
                 <elementReference>Employee_Name</elementReference>
@@ -63,16 +79,69 @@
         <object>Employee__c</object>
         <storeOutputAutomatically>true</storeOutputAutomatically>
     </recordCreates>
-    <screens>
-        <name>Employee_Details</name>
-        <label>Employee Details</label>
+    <recordLookups>
+        <description>Shows the manager's name on the confirmation screen.</description>
+        <name>Get_Manager</name>
+        <label>Get Manager</label>
         <locationX>0</locationX>
         <locationY>0</locationY>
-        <allowBack>true</allowBack>
-        <allowFinish>true</allowFinish>
-        <allowPause>true</allowPause>
+        <assignNullValuesIfNoRecordsFound>false</assignNullValuesIfNoRecordsFound>
         <connector>
-            <targetReference>Create_Employee</targetReference>
+            <targetReference>Get_Template</targetReference>
+        </connector>
+        <filterLogic>and</filterLogic>
+        <filters>
+            <field>Id</field>
+            <operator>EqualTo</operator>
+            <value>
+                <elementReference>Manager_Lookup.recordId</elementReference>
+            </value>
+        </filters>
+        <getFirstRecordOnly>true</getFirstRecordOnly>
+        <object>User</object>
+        <storeOutputAutomatically>true</storeOutputAutomatically>
+    </recordLookups>
+    <recordLookups>
+        <description>Auto-selects the template the same way the Apex generator does: active templates for the department, highest Version first.</description>
+        <name>Get_Template</name>
+        <label>Get Active Template</label>
+        <locationX>0</locationX>
+        <locationY>0</locationY>
+        <assignNullValuesIfNoRecordsFound>false</assignNullValuesIfNoRecordsFound>
+        <connector>
+            <targetReference>Confirm</targetReference>
+        </connector>
+        <filterLogic>and</filterLogic>
+        <filters>
+            <field>Department__c</field>
+            <operator>EqualTo</operator>
+            <value>
+                <elementReference>Department</elementReference>
+            </value>
+        </filters>
+        <filters>
+            <field>Active__c</field>
+            <operator>EqualTo</operator>
+            <value>
+                <booleanValue>true</booleanValue>
+            </value>
+        </filters>
+        <getFirstRecordOnly>true</getFirstRecordOnly>
+        <object>Onboarding_Template__c</object>
+        <sortField>Version__c</sortField>
+        <sortOrder>Desc</sortOrder>
+        <storeOutputAutomatically>true</storeOutputAutomatically>
+    </recordLookups>
+    <screens>
+        <name>Employee_Details</name>
+        <label>Step 1: New Hire Details</label>
+        <locationX>0</locationX>
+        <locationY>0</locationY>
+        <allowBack>false</allowBack>
+        <allowFinish>true</allowFinish>
+        <allowPause>false</allowPause>
+        <connector>
+            <targetReference>Get_Manager</targetReference>
         </connector>
         <fields>
             <name>Employee_Name</name>
@@ -97,6 +166,15 @@
             <storeOutputAutomatically>true</storeOutputAutomatically>
         </fields>
         <fields>
+            <name>Department</name>
+            <choiceReferences>Department_Choices</choiceReferences>
+            <dataType>String</dataType>
+            <fieldText>Department</fieldText>
+            <fieldType>DropdownBox</fieldType>
+            <inputsOnNextNavToAssocScrn>UseStoredValues</inputsOnNextNavToAssocScrn>
+            <isRequired>true</isRequired>
+        </fields>
+        <fields>
             <name>Joining_Date</name>
             <dataType>Date</dataType>
             <fieldText>Joining Date</fieldText>
@@ -105,13 +183,102 @@
             <isRequired>true</isRequired>
         </fields>
         <fields>
-            <name>Department</name>
-            <choiceReferences>Department_Choices</choiceReferences>
-            <dataType>String</dataType>
-            <fieldText>Department</fieldText>
-            <fieldType>DropdownBox</fieldType>
+            <name>Manager_Lookup</name>
+            <extensionName>flowruntime:lookup</extensionName>
+            <fieldType>ComponentInstance</fieldType>
+            <inputParameters>
+                <name>fieldApiName</name>
+                <value>
+                    <stringValue>Manager__c</stringValue>
+                </value>
+            </inputParameters>
+            <inputParameters>
+                <name>label</name>
+                <value>
+                    <stringValue>Manager</stringValue>
+                </value>
+            </inputParameters>
+            <inputParameters>
+                <name>objectApiName</name>
+                <value>
+                    <stringValue>Employee__c</stringValue>
+                </value>
+            </inputParameters>
+            <inputParameters>
+                <name>required</name>
+                <value>
+                    <booleanValue>true</booleanValue>
+                </value>
+            </inputParameters>
             <inputsOnNextNavToAssocScrn>UseStoredValues</inputsOnNextNavToAssocScrn>
             <isRequired>true</isRequired>
+            <storeOutputAutomatically>true</storeOutputAutomatically>
+        </fields>
+        <showFooter>true</showFooter>
+        <showHeader>true</showHeader>
+    </screens>
+    <screens>
+        <name>Confirm</name>
+        <label>Step 2: Confirm</label>
+        <locationX>0</locationX>
+        <locationY>0</locationY>
+        <allowBack>true</allowBack>
+        <allowFinish>true</allowFinish>
+        <allowPause>false</allowPause>
+        <connector>
+            <targetReference>Create_Employee</targetReference>
+        </connector>
+        <fields>
+            <name>Summary</name>
+            <fieldText>&lt;p&gt;&lt;b&gt;Please check the details before submitting.&lt;/b&gt;&lt;/p&gt;&lt;p&gt;Name: {!Employee_Name}&lt;/p&gt;&lt;p&gt;Email: {!Email_1.value}&lt;/p&gt;&lt;p&gt;Department: {!Department}&lt;/p&gt;&lt;p&gt;Joining Date: {!Joining_Date}&lt;/p&gt;&lt;p&gt;Manager: {!Get_Manager.Name}&lt;/p&gt;</fieldText>
+            <fieldType>DisplayText</fieldType>
+        </fields>
+        <fields>
+            <name>Template_Selected</name>
+            <fieldText>&lt;p&gt;Onboarding template: &lt;b&gt;{!Get_Template.Name}&lt;/b&gt; (version {!Get_Template.Version__c}). Its tasks will be created and assigned automatically when you submit.&lt;/p&gt;</fieldText>
+            <fieldType>DisplayText</fieldType>
+            <visibilityRule>
+                <conditionLogic>and</conditionLogic>
+                <conditions>
+                    <leftValueReference>HasTemplate</leftValueReference>
+                    <operator>EqualTo</operator>
+                    <rightValue>
+                        <booleanValue>true</booleanValue>
+                    </rightValue>
+                </conditions>
+            </visibilityRule>
+        </fields>
+        <fields>
+            <name>No_Template_Warning</name>
+            <fieldText>&lt;p&gt;&lt;span style=&quot;color: rgb(194, 57, 52);&quot;&gt;There is no active onboarding template for {!Department}. The employee will be created without onboarding tasks. Go back to change the department, or add tasks later.&lt;/span&gt;&lt;/p&gt;</fieldText>
+            <fieldType>DisplayText</fieldType>
+            <visibilityRule>
+                <conditionLogic>and</conditionLogic>
+                <conditions>
+                    <leftValueReference>HasTemplate</leftValueReference>
+                    <operator>EqualTo</operator>
+                    <rightValue>
+                        <booleanValue>false</booleanValue>
+                    </rightValue>
+                </conditions>
+            </visibilityRule>
+        </fields>
+        <nextOrFinishButtonLabel>Submit</nextOrFinishButtonLabel>
+        <showFooter>true</showFooter>
+        <showHeader>true</showHeader>
+    </screens>
+    <screens>
+        <name>Done</name>
+        <label>Step 3: Done</label>
+        <locationX>0</locationX>
+        <locationY>0</locationY>
+        <allowBack>false</allowBack>
+        <allowFinish>true</allowFinish>
+        <allowPause>false</allowPause>
+        <fields>
+            <name>Done_Message</name>
+            <fieldText>&lt;p&gt;&lt;b&gt;{!Employee_Name} has been added.&lt;/b&gt;&lt;/p&gt;&lt;p&gt;Onboarding tasks have been generated, and each task owner has been emailed a summary of their tasks.&lt;/p&gt;</fieldText>
+            <fieldType>DisplayText</fieldType>
         </fields>
         <showFooter>true</showFooter>
         <showHeader>true</showHeader>
