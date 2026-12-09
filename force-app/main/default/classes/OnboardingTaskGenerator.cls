@@ -16,9 +16,10 @@
  * Task owner: every generated task gets an Assigned_To__c user (see
  * resolveAssignee), who receives the task emails.
  *
- * Duplicate guard: tasks are only created if the Employee doesn't already
- * have a task with that name, so changing an Employee's Department adds the
- * new department's tasks without duplicating existing ones.
+ * Duplicate guard: each task records the template task it came from
+ * (Template_Task__c), and a template task is never cloned twice for the same
+ * Employee, even if someone has renamed the task since. Older tasks created
+ * before this link existed are matched by name instead.
  */
 public with sharing class OnboardingTaskGenerator {
 
@@ -60,22 +61,31 @@ public with sharing class OnboardingTaskGenerator {
             }
         }
 
-        // 3. Find task names each Employee already has, so a Department
-        //    change doesn't recreate tasks they already have.
+        // 3. Find which template tasks each Employee already has a task for, so a
+        //    Department change doesn't recreate them. Tasks from before the
+        //    Template_Task__c link existed are matched by name instead.
         Set<Id> employeeIds = new Set<Id>();
         for (Employee__c emp : employees) {
             employeeIds.add(emp.Id);
         }
-        Map<Id, Set<String>> existingTaskNamesByEmployee = new Map<Id, Set<String>>();
+        Map<Id, Set<Id>> existingTemplateTaskIdsByEmployee = new Map<Id, Set<Id>>();
+        Map<Id, Set<String>> unlinkedTaskNamesByEmployee = new Map<Id, Set<String>>();
         for (Onboarding_Task__c existing : [
-            SELECT Name, Employee__c
+            SELECT Name, Employee__c, Template_Task__c
             FROM Onboarding_Task__c
             WHERE Employee__c IN :employeeIds
         ]) {
-            if (!existingTaskNamesByEmployee.containsKey(existing.Employee__c)) {
-                existingTaskNamesByEmployee.put(existing.Employee__c, new Set<String>());
+            if (existing.Template_Task__c != null) {
+                if (!existingTemplateTaskIdsByEmployee.containsKey(existing.Employee__c)) {
+                    existingTemplateTaskIdsByEmployee.put(existing.Employee__c, new Set<Id>());
+                }
+                existingTemplateTaskIdsByEmployee.get(existing.Employee__c).add(existing.Template_Task__c);
+            } else {
+                if (!unlinkedTaskNamesByEmployee.containsKey(existing.Employee__c)) {
+                    unlinkedTaskNamesByEmployee.put(existing.Employee__c, new Set<String>());
+                }
+                unlinkedTaskNamesByEmployee.get(existing.Employee__c).add(existing.Name);
             }
-            existingTaskNamesByEmployee.get(existing.Employee__c).add(existing.Name);
         }
 
         // 4. Build tasks for each Employee whose Department has a template, skipping duplicates.
@@ -90,12 +100,15 @@ public with sharing class OnboardingTaskGenerator {
                 continue; // can't compute a Due Date without a Joining Date
             }
 
-            Set<String> alreadyHas = existingTaskNamesByEmployee.containsKey(emp.Id)
-                ? existingTaskNamesByEmployee.get(emp.Id)
+            Set<Id> hasTemplateTasks = existingTemplateTaskIdsByEmployee.containsKey(emp.Id)
+                ? existingTemplateTaskIdsByEmployee.get(emp.Id)
+                : new Set<Id>();
+            Set<String> hasUnlinkedNames = unlinkedTaskNamesByEmployee.containsKey(emp.Id)
+                ? unlinkedTaskNamesByEmployee.get(emp.Id)
                 : new Set<String>();
 
             for (Template_Task__c templateTask : tmpl.Template_Tasks__r) {
-                if (alreadyHas.contains(templateTask.Name)) {
+                if (hasTemplateTasks.contains(templateTask.Id) || hasUnlinkedNames.contains(templateTask.Name)) {
                     continue; // already has this task, don't duplicate
                 }
                 Integer daysToComplete = templateTask.Days_to_Complete__c != null
@@ -105,6 +118,7 @@ public with sharing class OnboardingTaskGenerator {
                     Task_Type__c = templateTask.Task_Type__c,
                     Status__c = 'Not Started',
                     Employee__c = emp.Id,
+                    Template_Task__c = templateTask.Id,
                     Due_Date__c = emp.Joining_Date__c.addDays(daysToComplete),
                     Assigned_To__c = resolveAssignee(templateTask, tmpl, emp)
                 ));

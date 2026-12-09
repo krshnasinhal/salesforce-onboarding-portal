@@ -8,7 +8,8 @@ When HR creates a new employee, the app generates a checklist of onboarding task
 
 ## Key features
 
-- **Automated task generation** — When an employee is created or their department changes, an Apex trigger generates tasks from the highest active version of the department's template. Existing tasks are kept and never duplicated.
+- **Automated task generation** — When an employee is created, an Apex trigger generates tasks from the highest active version of the department's template. Each task is linked to the template task it came from, so nothing is ever created twice.
+- **Department corrections** — If HR changes the department, the old department's tasks that nobody started are removed and the new department's are added. Started or completed tasks, and tasks HR added by hand, are kept.
 - **Task owners** — Each task is assigned to a user: Manager tasks to the employee's Manager, HR/IT/Admin tasks to the template task's Default Assignee (or the template owner).
 - **Grouped email notifications** — Each task owner gets one email listing all of their new tasks, and one daily reminder listing tasks due in 2 days.
 - **Start-date changes** — Moving an employee's Joining Date shifts the due dates of all open tasks by the same number of days.
@@ -24,7 +25,7 @@ When HR creates a new employee, the app generates a checklist of onboarding task
 | Object | Purpose | Relationship |
 |--------|---------|--------------|
 | `Employee__c` | The new hire record | Manager → User |
-| `Onboarding_Task__c` | A task for an employee, with an owner (`Assigned_To__c`) | Master-Detail → Employee |
+| `Onboarding_Task__c` | A task for an employee, with an owner (`Assigned_To__c`) and the template task it came from (`Template_Task__c`) | Master-Detail → Employee |
 | `Onboarding_Template__c` | A reusable, versioned onboarding checklist per department | — |
 | `Template_Task__c` | A task definition within a template, with a `Default_Assignee__c` | Master-Detail → Template |
 | `Document__c` | Documents attached to an employee | Lookup → Employee |
@@ -33,7 +34,7 @@ When HR creates a new employee, the app generates a checklist of onboarding task
 
 | Class / Trigger | Responsibility |
 |-----------------|----------------|
-| `EmployeeTrigger` + `EmployeeTriggerHandler` | Generate tasks on insert/department change, shift due dates on Joining Date change, reassign Manager tasks on Manager change |
+| `EmployeeTrigger` + `EmployeeTriggerHandler` | Generate tasks on insert; on department change remove untouched old tasks and add the new ones; shift due dates on Joining Date change; reassign Manager tasks on Manager change |
 | `OnboardingTaskGenerator` | Pick the highest active template, clone its tasks, assign owners, skip duplicates |
 | `OnboardingDueDateService` | Shift open tasks' due dates when the start date moves |
 | `OnboardingTaskTrigger` + `OnboardingTaskTriggerHandler` | Default task owners, *In Progress* status, sharing, emails, *Onboarded* roll-up |
@@ -122,9 +123,10 @@ Then:
    ```apex
    System.schedule('Onboarding Task Reminders', '0 0 6 * * ?', new OnboardingReminderScheduler());
    ```
-4. For an org with existing onboarding data, give old tasks an owner and build sharing once:
+4. For an org with existing onboarding data, give old tasks an owner, build sharing, and link old tasks to their template tasks, once:
    ```bash
    sf apex run --file scripts/apex/backfill-onboarding.apex
+   sf apex run --file scripts/apex/link-existing-tasks.apex
    ```
 
 See [DEMO.md](DEMO.md) for a feature-by-feature walkthrough.

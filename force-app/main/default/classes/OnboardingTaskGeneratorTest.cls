@@ -77,53 +77,128 @@ private class OnboardingTaskGeneratorTest {
         System.assertEquals(150, tasks.size(), '50 employees x 3 template tasks each');
     }
 
-    /**
-     * When HR changes an Employee's Department after creation,
-     * the new department's tasks are added, existing tasks are kept, and
-     * switching back does not create duplicates.
-     */
-    @isTest
-    static void testDepartmentChange_addsNewTasksWithoutDuplicates() {
-        // Engineering template (3 tasks from the factory)
+    /** Creates Engineering and Sales templates; the Sales tasks are renamed so the two are easy to tell apart. */
+    private static void createEngineeringAndSalesTemplates() {
         OnboardingTestDataFactory.createTemplateWithTasks('Engineering');
-
-        // Sales template: the factory likely reuses the same task names, so
-        // rename the Sales template's tasks to make them distinct. We find them
-        // as "the Template Tasks that didn't exist before this call".
-        Set<Id> existingTemplateTaskIds = new Map<Id, Template_Task__c>(
-            [SELECT Id FROM Template_Task__c]
-        ).keySet();
-        OnboardingTestDataFactory.createTemplateWithTasks('Sales');
-        List<Template_Task__c> salesTemplateTasks = [
-            SELECT Id, Name FROM Template_Task__c WHERE Id NOT IN :existingTemplateTaskIds
-        ];
-        for (Template_Task__c tt : salesTemplateTasks) {
+        Onboarding_Template__c sales = OnboardingTestDataFactory.createTemplateWithTasks('Sales');
+        List<Template_Task__c> salesTasks = [SELECT Id, Name FROM Template_Task__c WHERE Onboarding_Template__c = :sales.Id];
+        for (Template_Task__c tt : salesTasks) {
             tt.Name = 'Sales - ' + tt.Name;
         }
-        update salesTemplateTasks;
+        update salesTasks;
+    }
 
-        // Employee created in Engineering -> 3 Engineering tasks
+    private static Set<String> taskNames(Id employeeId) {
+        return OnboardingTestDataFactory.tasksByName(employeeId).keySet();
+    }
+
+    /**
+     * When HR corrects the Department, the old department's untouched tasks are
+     * removed and the new department's are added; a task already worked on is
+     * kept. Switching back restores the old tasks without duplicating the kept one.
+     */
+    @isTest
+    static void testDepartmentChange_replacesUntouchedTasks() {
+        createEngineeringAndSalesTemplates();
         Employee__c emp = OnboardingTestDataFactory.buildEmployee('Engineering', Date.today().addDays(14));
         insert emp;
-        System.assertEquals(3, [SELECT COUNT() FROM Onboarding_Task__c WHERE Employee__c = :emp.Id],
-            'Engineering tasks should be generated on insert');
 
-        // HR corrects the department -> Sales tasks are added, Engineering tasks kept
+        Onboarding_Task__c laptop = OnboardingTestDataFactory.tasksByName(emp.Id).get('Provision Laptop');
+        laptop.Status__c = 'In Progress';
+        update laptop;
+
         Test.startTest();
         emp.Department__c = 'Sales';
         update emp;
         Test.stopTest();
 
-        System.assertEquals(3 + salesTemplateTasks.size(),
-            [SELECT COUNT() FROM Onboarding_Task__c WHERE Employee__c = :emp.Id],
-            'Department change should add the new department\'s tasks and keep existing ones');
+        System.assertEquals(
+            new Set<String>{ 'Provision Laptop', 'Sales - Send Welcome Email', 'Sales - Provision Laptop', 'Sales - 1:1 With Manager' },
+            taskNames(emp.Id),
+            'Untouched Engineering tasks removed, started one kept, Sales tasks added');
 
-        // Switching back must not duplicate the Engineering tasks
         emp.Department__c = 'Engineering';
         update emp;
-        System.assertEquals(3 + salesTemplateTasks.size(),
-            [SELECT COUNT() FROM Onboarding_Task__c WHERE Employee__c = :emp.Id],
-            'Switching back should not create duplicate tasks');
+        System.assertEquals(
+            new Set<String>{ 'Provision Laptop', 'Send Welcome Email', '1:1 With Manager' },
+            taskNames(emp.Id),
+            'Switching back restores Engineering tasks without duplicating the kept one');
+    }
+
+    /**
+     * The duplicate guard follows the template task, not the name: a task that
+     * HR renamed is still recognised and not created again.
+     */
+    @isTest
+    static void testRenamedTaskIsNotDuplicated() {
+        createEngineeringAndSalesTemplates();
+        Employee__c emp = OnboardingTestDataFactory.buildEmployee('Engineering', Date.today().addDays(14));
+        insert emp;
+
+        Onboarding_Task__c laptop = OnboardingTestDataFactory.tasksByName(emp.Id).get('Provision Laptop');
+        laptop.Name = 'Provision Laptop (MacBook Pro)';
+        laptop.Status__c = 'Completed';
+        update laptop;
+
+        Test.startTest();
+        emp.Department__c = 'Sales';
+        update emp;
+        emp.Department__c = 'Engineering';
+        update emp;
+        Test.stopTest();
+
+        Set<String> names = taskNames(emp.Id);
+        System.assert(names.contains('Provision Laptop (MacBook Pro)'));
+        System.assert(!names.contains('Provision Laptop'), 'Renamed task must not be recreated');
+        System.assertEquals(3, names.size());
+    }
+
+    /**
+     * Every generated task records the template task it came from, and tasks
+     * HR adds by hand are never removed by a Department change.
+     */
+    @isTest
+    static void testTemplateLinkAndHandMadeTasksKept() {
+        createEngineeringAndSalesTemplates();
+        Employee__c emp = OnboardingTestDataFactory.buildEmployee('Engineering', Date.today().addDays(14));
+        insert emp;
+        System.assertEquals(0, [
+            SELECT COUNT() FROM Onboarding_Task__c WHERE Employee__c = :emp.Id AND Template_Task__c = null
+        ], 'Every generated task should be linked to its template task');
+
+        insert new Onboarding_Task__c(
+            Name = 'Parking pass', Task_Type__c = 'Admin', Status__c = 'Not Started',
+            Due_Date__c = Date.today().addDays(15), Employee__c = emp.Id);
+
+        Test.startTest();
+        emp.Department__c = 'Sales';
+        update emp;
+        Test.stopTest();
+
+        System.assert(taskNames(emp.Id).contains('Parking pass'), 'Hand-made task is kept');
+    }
+
+    /**
+     * If HR moves an Employee to a department with no template and every
+     * remaining task is done, the Employee rolls up to Onboarded instead of
+     * being stuck on tasks for the wrong department.
+     */
+    @isTest
+    static void testDepartmentChange_toDepartmentWithoutTemplate_rollsUp() {
+        createEngineeringAndSalesTemplates();
+        Employee__c emp = OnboardingTestDataFactory.buildEmployee('Engineering', Date.today().addDays(14));
+        insert emp;
+        Onboarding_Task__c welcome = OnboardingTestDataFactory.tasksByName(emp.Id).get('Send Welcome Email');
+        welcome.Status__c = 'Completed';
+        update welcome;
+
+        Test.startTest();
+        emp.Department__c = 'Marketing'; // no Marketing template
+        update emp;
+        Test.stopTest();
+
+        System.assertEquals(new Set<String>{ 'Send Welcome Email' }, taskNames(emp.Id));
+        System.assertEquals('Onboarded', [SELECT Status__c FROM Employee__c WHERE Id = :emp.Id].Status__c);
     }
 
     /**

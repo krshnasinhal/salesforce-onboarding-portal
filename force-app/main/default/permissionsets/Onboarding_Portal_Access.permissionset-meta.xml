@@ -51,6 +51,7 @@
 
     <fieldPermissions><field>Employee__c.Manager__c</field><readable>true</readable><editable>true</editable></fieldPermissions>
 
+    <fieldPermissions><field>Onboarding_Task__c.Template_Task__c</field><readable>true</readable><editable>false</editable></fieldPermissions>
     <fieldPermissions><field>Onboarding_Task__c.Assigned_To__c</field><readable>true</readable><editable>true</editable></fieldPermissions>
     <fieldPermissions><field>Template_Task__c.Default_Assignee__c</field><readable>true</readable><editable>true</editable></fieldPermissions>
     <fieldPermissions><field>Onboarding_Template__c.Active__c</field><readable>true</readable><editable>true</editable></fieldPermissions>

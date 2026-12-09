@@ -31,6 +31,7 @@ erDiagram
         Picklist Status__c
         Date Due_Date__c
         Lookup Assigned_To__c
+        Lookup Template_Task__c
     }
     Onboarding_Template__c {
         Text Name
@@ -182,10 +183,12 @@ Implemented in `OnboardingTaskTrigger` → `OnboardingTaskTriggerHandler` → `S
 3. Change Department back to **Sales** → save.
 
 **Expected:**
-- After step 2: Sales tasks **plus** Engineering tasks
-- After step 3: no new tasks, no duplicates
+- After step 2: the Sales tasks nobody had started are **removed**, any Sales task already In Progress or Completed is **kept**, and the Engineering tasks are added
+- After step 3: the untouched Engineering tasks are removed and the Sales tasks come back, without duplicating any task that was kept
 
-Existing tasks are kept rather than deleted, so completed work isn't lost. A duplicate guard skips any task the employee already has (matched on task name).
+Without the clean-up, tasks for the wrong department would stay open forever and the employee could never reach *Onboarded*. Work that was started is never thrown away, and tasks HR added by hand are never touched. If the new department has no template and everything left is done, the employee rolls up to *Onboarded*.
+
+Each task records the **template task** it came from, so the duplicate guard recognises a task even after someone renames it.
 
 ---
 
@@ -237,7 +240,7 @@ Onboarding Template has **Version** and **Active** fields. The generator only us
 
 | Test class | Covers |
 |---|---|
-| `OnboardingTaskGeneratorTest` | Generation, no template, bulk (50 hires), department change, task owners, Joining Date shifts, Manager change |
+| `OnboardingTaskGeneratorTest` | Generation, no template, bulk (50 hires), department change clean-up, renamed tasks, hand-made tasks, task owners, Joining Date shifts, Manager change |
 | `OnboardingEmailServiceTest` | One email per owner, grouping across hires, reminders, suppression |
 | `EmployeeSharingServiceTest` | Manager/owner access, a Manager sees only their own hires, a Manager can complete tasks with Read access |
 | `OnboardingTaskTriggerHandlerTest` | Default owners for hand-made tasks, reassignment |

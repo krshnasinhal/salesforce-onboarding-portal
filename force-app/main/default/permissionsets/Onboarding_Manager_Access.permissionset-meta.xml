@@ -31,6 +31,11 @@
 
     <!-- Task owner, so the progress tracker can show who each task belongs to. -->
     <fieldPermissions>
+        <field>Onboarding_Task__c.Template_Task__c</field>
+        <readable>true</readable>
+        <editable>false</editable>
+    </fieldPermissions>
+    <fieldPermissions>
         <field>Onboarding_Task__c.Assigned_To__c</field>
         <readable>true</readable>
         <editable>false</editable>

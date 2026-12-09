@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Template_Task__c</fullName>
+    <description>The template task this task was generated from. Used to avoid creating the same task twice and to find a department's untouched tasks when the Employee's Department changes. Blank for tasks HR adds by hand.</description>
+    <label>Template Task</label>
+    <type>Lookup</type>
+    <referenceTo>Template_Task__c</referenceTo>
+    <relationshipLabel>Generated Onboarding Tasks</relationshipLabel>
+    <relationshipName>Generated_Onboarding_Tasks</relationshipName>
+    <deleteConstraint>SetNull</deleteConstraint>
+    <required>false</required>
+</CustomField>

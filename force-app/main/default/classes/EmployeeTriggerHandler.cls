@@ -4,7 +4,9 @@
  *    Manager and task assignees.
  *  - after update:
  *      * Joining Date moved      -> shifts open tasks' due dates by the same number of days
- *      * Department changed      -> adds the new department's tasks (existing ones are kept)
+ *      * Department changed      -> removes the old department's tasks that are still
+ *                                   Not Started, then adds the new department's tasks.
+ *                                   Tasks already In Progress or Completed are kept.
  *      * Manager changed         -> moves open Manager tasks to the new Manager and
  *                                   recalculates sharing
  */
@@ -54,7 +56,12 @@ public with sharing class EmployeeTriggerHandler {
             OnboardingDueDateService.shiftDueDates(dayShiftByEmployee);
         }
         if (!needTasks.isEmpty()) {
+            removeUntouchedTasksFromOldDepartment(needTasks.values(), oldMap);
             OnboardingTaskGenerator.generateTasksForEmployees(needTasks.values());
+            // Removed tasks may have been someone's only link to the Employee, and
+            // the remaining tasks may now all be Completed.
+            EmployeeSharingService.recalculate(needTasks.keySet());
+            StatusRollupService.rollupEmployeeStatus(needTasks.keySet());
         }
         if (!managerChanged.isEmpty()) {
             reassignManagerTasks(managerChanged.values(), oldMap);
@@ -89,6 +96,40 @@ public with sharing class EmployeeTriggerHandler {
         if (!toUpdate.isEmpty()) {
             // System mode: an automatic consequence of the Manager change the user just made.
             update as system toUpdate;
+        }
+    }
+
+    /**
+     * When HR corrects an Employee's Department, deletes the tasks that came
+     * from the OLD department's template and that nobody has started. Without
+     * this, those tasks would stay open forever and the Employee could never
+     * reach Onboarded. Tasks that are In Progress or Completed are kept, so no
+     * work is lost, and tasks HR added by hand (no template link) are never touched.
+     *
+     * @param employees Employees whose Department changed
+     * @param oldMap    Previous versions of the Employees
+     */
+    private static void removeUntouchedTasksFromOldDepartment(List<Employee__c> employees, Map<Id, Employee__c> oldMap) {
+        Map<Id, String> oldDepartmentByEmployee = new Map<Id, String>();
+        for (Employee__c emp : employees) {
+            oldDepartmentByEmployee.put(emp.Id, oldMap.get(emp.Id).Department__c);
+        }
+        List<Onboarding_Task__c> toDelete = new List<Onboarding_Task__c>();
+        for (Onboarding_Task__c t : [
+            SELECT Id, Employee__c, Template_Task__r.Onboarding_Template__r.Department__c
+            FROM Onboarding_Task__c
+            WHERE Employee__c IN :oldDepartmentByEmployee.keySet()
+              AND Status__c = 'Not Started'
+              AND Template_Task__c != null
+        ]) {
+            String taskDepartment = t.Template_Task__r.Onboarding_Template__r.Department__c;
+            if (taskDepartment != null && taskDepartment == oldDepartmentByEmployee.get(t.Employee__c)) {
+                toDelete.add(t);
+            }
+        }
+        if (!toDelete.isEmpty()) {
+            // System mode: an automatic consequence of the Department change the user just made.
+            delete as system toDelete;
         }
     }
 }
