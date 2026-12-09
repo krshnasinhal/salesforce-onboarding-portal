@@ -82,10 +82,8 @@
         <numberOfColumns>12</numberOfColumns>
         <rowHeight>36</rowHeight>
     </dashboardGridLayout>
-    <dashboardType>SpecifiedUser</dashboardType>
+    <dashboardType>LoggedInUser</dashboardType>
     <isGridLayout>true</isGridLayout>
-    <owner>krshnasinhal@cunning-hawk-ghj36g.com</owner>
-    <runningUser>krshnasinhal@cunning-hawk-ghj36g.com</runningUser>
     <textColor>#000000</textColor>
     <title>HR Onboarding Dashboard</title>
     <titleColor>#000000</titleColor>

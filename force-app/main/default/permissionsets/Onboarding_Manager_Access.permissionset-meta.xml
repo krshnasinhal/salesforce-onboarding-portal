@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
-    <description>Access for managers involved in onboarding. Read on Employees and read/edit on the tasks they act on, but no access to maintain templates and no View All Records — that is reserved for HR/admins.</description>
+    <description>For Managers and other task owners (e.g. IT). Read on Employees and read/edit on Onboarding Tasks. Which Employees they can see is limited by sharing: only the new hires they manage or have a task for. No access to templates.</description>
     <hasActivationRequired>false</hasActivationRequired>
-    <label>Onboarding Manager Access</label>
+    <label>Onboarding Manager &amp; Task Owner Access</label>
 
     <!-- Employees: read only. Managers review new hires but don't create/maintain them (HR task). -->
     <objectPermissions>
@@ -28,6 +28,13 @@
 
     <!-- Templates intentionally omitted: managers get no access to
          Onboarding_Template__c or Template_Task__c. That's HR/admin only. -->
+
+    <!-- Task owner, so the progress tracker can show who each task belongs to. -->
+    <fieldPermissions>
+        <field>Onboarding_Task__c.Assigned_To__c</field>
+        <readable>true</readable>
+        <editable>false</editable>
+    </fieldPermissions>
 
     <!-- Needed so the onboarding progress tracker LWC works for managers
          on the Employee record page. -->

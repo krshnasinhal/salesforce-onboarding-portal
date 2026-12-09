@@ -47,6 +47,68 @@ public class OnboardingTestDataFactory {
     }
 
     /**
+     * Creates an active Standard User with the Onboarding Manager & Task Owner
+     * permission set, the way a real Manager or IT user would be set up.
+     * Inserted inside System.runAs to avoid mixed setup/non-setup DML errors.
+     *
+     * @param lastName Last name, also used to build a unique username
+     * @return The inserted User
+     */
+    public static User createTaskOwnerUser(String lastName) {
+        Profile standardProfile = [SELECT Id FROM Profile WHERE Name = 'Standard User' LIMIT 1];
+        String unique = lastName.toLowerCase() + System.now().getTime() + Math.abs(Crypto.getRandomInteger());
+        User u = new User(
+            LastName = lastName,
+            Alias = lastName.left(8),
+            Email = unique + '@onboarding.test',
+            Username = unique + '@onboarding.test',
+            ProfileId = standardProfile.Id,
+            TimeZoneSidKey = 'Asia/Kolkata',
+            LocaleSidKey = 'en_US',
+            EmailEncodingKey = 'UTF-8',
+            LanguageLocaleKey = 'en_US'
+        );
+        System.runAs(new User(Id = UserInfo.getUserId())) {
+            insert u;
+            PermissionSet ps = [SELECT Id FROM PermissionSet WHERE Name = 'Onboarding_Manager_Access' LIMIT 1];
+            insert new PermissionSetAssignment(AssigneeId = u.Id, PermissionSetId = ps.Id);
+        }
+        return u;
+    }
+
+    /**
+     * Returns the template task with the given name from a template.
+     *
+     * @param templateId Onboarding template Id
+     * @param taskName   Template task name, e.g. 'Provision Laptop'
+     * @return The matching Template_Task__c
+     */
+    public static Template_Task__c getTemplateTask(Id templateId, String taskName) {
+        return [
+            SELECT Id, Name, Default_Assignee__c FROM Template_Task__c
+            WHERE Onboarding_Template__c = :templateId AND Name = :taskName
+            LIMIT 1
+        ];
+    }
+
+    /**
+     * Returns an Employee's tasks keyed by task name.
+     *
+     * @param employeeId Employee Id
+     * @return Task name -> Onboarding_Task__c (with status, due date and owner)
+     */
+    public static Map<String, Onboarding_Task__c> tasksByName(Id employeeId) {
+        Map<String, Onboarding_Task__c> result = new Map<String, Onboarding_Task__c>();
+        for (Onboarding_Task__c t : [
+            SELECT Id, Name, Task_Type__c, Status__c, Due_Date__c, Assigned_To__c
+            FROM Onboarding_Task__c WHERE Employee__c = :employeeId
+        ]) {
+            result.put(t.Name, t);
+        }
+        return result;
+    }
+
+    /**
      * Builds (does not insert) an Employee with status Offer Accepted and the
      * running user as Manager, so callers control when the trigger fires.
      *

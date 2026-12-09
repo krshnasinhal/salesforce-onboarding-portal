@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
     <label>Onboarding Portal Access (HR)</label>
-    <description>For HR / onboarding admins. Full CRUD on onboarding objects, including maintaining templates. No View All Records: record visibility comes from org-wide defaults and sharing.</description>
+    <description>For HR / onboarding admins. Full CRUD on onboarding objects, including maintaining templates. No View All Records: users must also be in the Onboarding HR public group, whose sharing rules give access to every Employee, Template and Document.</description>
 
     <objectPermissions>
         <object>Employee__c</object>
@@ -51,6 +51,8 @@
 
     <fieldPermissions><field>Employee__c.Manager__c</field><readable>true</readable><editable>true</editable></fieldPermissions>
 
+    <fieldPermissions><field>Onboarding_Task__c.Assigned_To__c</field><readable>true</readable><editable>true</editable></fieldPermissions>
+    <fieldPermissions><field>Template_Task__c.Default_Assignee__c</field><readable>true</readable><editable>true</editable></fieldPermissions>
     <fieldPermissions><field>Onboarding_Template__c.Active__c</field><readable>true</readable><editable>true</editable></fieldPermissions>
     <fieldPermissions><field>Onboarding_Template__c.Version__c</field><readable>true</readable><editable>true</editable></fieldPermissions>
 

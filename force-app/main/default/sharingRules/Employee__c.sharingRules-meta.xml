@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SharingRules xmlns="http://soap.sforce.com/2006/04/metadata">
+    <sharingOwnerRules>
+        <fullName>Share_with_Onboarding_HR</fullName>
+        <accessLevel>Edit</accessLevel>
+        <description>HR runs onboarding for every new hire, so the Onboarding HR group gets Read/Write on all Employees. Managers and task assignees get Read only on their own new hires via Apex sharing (EmployeeSharingService).</description>
+        <label>Share with Onboarding HR</label>
+        <sharedTo>
+            <group>Onboarding_HR</group>
+        </sharedTo>
+        <sharedFrom>
+            <allInternalUsers></allInternalUsers>
+        </sharedFrom>
+    </sharingOwnerRules>
+</SharingRules>

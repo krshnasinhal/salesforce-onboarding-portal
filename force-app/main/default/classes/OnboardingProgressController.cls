@@ -15,13 +15,13 @@ public with sharing class OnboardingProgressController {
         @AuraEnabled public Integer totalTasks;
         /** Number of tasks with Status = Completed. */
         @AuraEnabled public Integer completedTasks;
-        /** The Employee's tasks, ordered by type then due date. */
+        /** The Employee's tasks (with their owner), ordered by type then due date. */
         @AuraEnabled public List<Onboarding_Task__c> tasks;
     }
 
     /**
      * Loads an Employee's onboarding tasks and calculates their progress.
-     * Cacheable so the LWC can call it with @wire. Uses WITH SECURITY_ENFORCED
+     * Cacheable so the LWC can call it with @wire. Uses WITH USER_MODE
      * so the running user's field- and object-level security is respected.
      *
      * @param employeeId Id of the Employee__c record shown on the page
@@ -31,10 +31,10 @@ public with sharing class OnboardingProgressController {
     @AuraEnabled(cacheable=true)
     public static ProgressResult getProgress(Id employeeId) {
         List<Onboarding_Task__c> tasks = [
-            SELECT Id, Name, Task_Type__c, Status__c, Due_Date__c
+            SELECT Id, Name, Task_Type__c, Status__c, Due_Date__c, Assigned_To__c, Assigned_To__r.Name
             FROM Onboarding_Task__c
             WHERE Employee__c = :employeeId
-            WITH SECURITY_ENFORCED
+            WITH USER_MODE
             ORDER BY Task_Type__c, Due_Date__c
         ];
 

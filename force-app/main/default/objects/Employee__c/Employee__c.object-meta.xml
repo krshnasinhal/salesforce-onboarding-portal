@@ -7,7 +7,8 @@
         <type>Text</type>
     </nameField>
     <deploymentStatus>Deployed</deploymentStatus>
-    <sharingModel>ReadWrite</sharingModel>
+    <sharingModel>Private</sharingModel>
+    <externalSharingModel>Private</externalSharingModel>
     <enableActivities>true</enableActivities>
     <enableReports>true</enableReports>
     <enableHistory>true</enableHistory>

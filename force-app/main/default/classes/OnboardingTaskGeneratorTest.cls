@@ -125,4 +125,112 @@ private class OnboardingTaskGeneratorTest {
             [SELECT COUNT() FROM Onboarding_Task__c WHERE Employee__c = :emp.Id],
             'Switching back should not create duplicate tasks');
     }
+
+    /**
+     * Each generated task gets an owner: Manager tasks go to the Employee's
+     * Manager, tasks with a Default Assignee go to that user, and the rest go
+     * to the template owner.
+     */
+    @isTest
+    static void testTaskOwnersAssignedByType() {
+        User manager = OnboardingTestDataFactory.createTaskOwnerUser('Manager');
+        User itAdmin = OnboardingTestDataFactory.createTaskOwnerUser('ITAdmin');
+        Onboarding_Template__c tmpl = OnboardingTestDataFactory.createTemplateWithTasks('Engineering');
+        Template_Task__c laptop = OnboardingTestDataFactory.getTemplateTask(tmpl.Id, 'Provision Laptop');
+        laptop.Default_Assignee__c = itAdmin.Id;
+        update laptop;
+
+        Employee__c emp = OnboardingTestDataFactory.buildEmployee('Engineering', Date.today().addDays(14));
+        emp.Manager__c = manager.Id;
+
+        Test.startTest();
+        insert emp;
+        Test.stopTest();
+
+        Map<String, Onboarding_Task__c> tasks = OnboardingTestDataFactory.tasksByName(emp.Id);
+        System.assertEquals(manager.Id, tasks.get('1:1 With Manager').Assigned_To__c, 'Manager task -> Manager');
+        System.assertEquals(itAdmin.Id, tasks.get('Provision Laptop').Assigned_To__c, 'IT task -> Default Assignee');
+        System.assertEquals(UserInfo.getUserId(), tasks.get('Send Welcome Email').Assigned_To__c,
+            'No Default Assignee -> template owner');
+    }
+
+    /**
+     * When the Joining Date slips, open tasks move by the same number of days;
+     * completed tasks keep their original due date.
+     */
+    @isTest
+    static void testJoiningDateChange_shiftsOpenTaskDueDates() {
+        OnboardingTestDataFactory.createTemplateWithTasks('Engineering');
+        Date originalStart = Date.today().addDays(14);
+        Employee__c emp = OnboardingTestDataFactory.buildEmployee('Engineering', originalStart);
+        insert emp;
+
+        Map<String, Onboarding_Task__c> before = OnboardingTestDataFactory.tasksByName(emp.Id);
+        Onboarding_Task__c welcome = before.get('Send Welcome Email');
+        welcome.Status__c = 'Completed';
+        update welcome;
+
+        Test.startTest();
+        emp.Joining_Date__c = originalStart.addDays(7);
+        update emp;
+        Test.stopTest();
+
+        Map<String, Onboarding_Task__c> after = OnboardingTestDataFactory.tasksByName(emp.Id);
+        System.assertEquals(before.get('Provision Laptop').Due_Date__c.addDays(7),
+            after.get('Provision Laptop').Due_Date__c, 'Open task should move 7 days');
+        System.assertEquals(before.get('1:1 With Manager').Due_Date__c.addDays(7),
+            after.get('1:1 With Manager').Due_Date__c, 'Open task should move 7 days');
+        System.assertEquals(welcome.Due_Date__c, after.get('Send Welcome Email').Due_Date__c,
+            'Completed task should keep its due date');
+    }
+
+    /**
+     * Moving the Joining Date earlier moves open tasks earlier too.
+     */
+    @isTest
+    static void testJoiningDateMovedEarlier_shiftsBack() {
+        OnboardingTestDataFactory.createTemplateWithTasks('Engineering');
+        Date originalStart = Date.today().addDays(30);
+        Employee__c emp = OnboardingTestDataFactory.buildEmployee('Engineering', originalStart);
+        insert emp;
+
+        Test.startTest();
+        emp.Joining_Date__c = originalStart.addDays(-5);
+        update emp;
+        Test.stopTest();
+
+        System.assertEquals(originalStart.addDays(-5).addDays(3),
+            OnboardingTestDataFactory.tasksByName(emp.Id).get('Provision Laptop').Due_Date__c);
+    }
+
+    /**
+     * Changing the Manager moves the open Manager task to the new Manager,
+     * gives the new Manager access and removes the old Manager's access.
+     */
+    @isTest
+    static void testManagerChange_reassignsManagerTaskAndAccess() {
+        User oldManager = OnboardingTestDataFactory.createTaskOwnerUser('OldMgr');
+        User newManager = OnboardingTestDataFactory.createTaskOwnerUser('NewMgr');
+        OnboardingTestDataFactory.createTemplateWithTasks('Engineering');
+        Employee__c emp = OnboardingTestDataFactory.buildEmployee('Engineering', Date.today().addDays(14));
+        emp.Manager__c = oldManager.Id;
+        insert emp;
+
+        Test.startTest();
+        emp.Manager__c = newManager.Id;
+        update emp;
+        Test.stopTest();
+
+        System.assertEquals(newManager.Id,
+            OnboardingTestDataFactory.tasksByName(emp.Id).get('1:1 With Manager').Assigned_To__c);
+        Set<Id> sharedWith = new Set<Id>();
+        for (Employee__Share sh : [
+            SELECT UserOrGroupId FROM Employee__Share
+            WHERE ParentId = :emp.Id AND RowCause = :EmployeeSharingService.ROW_CAUSE
+        ]) {
+            sharedWith.add(sh.UserOrGroupId);
+        }
+        System.assert(sharedWith.contains(newManager.Id), 'New Manager should have access');
+        System.assert(!sharedWith.contains(oldManager.Id), 'Old Manager should lose access');
+    }
 }

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CustomField xmlns="http://soap.sforce.com/2006/04/metadata">
+    <fullName>Default_Assignee__c</fullName>
+    <description>User who owns tasks generated from this template task (e.g. the IT admin for "Provision Laptop"). Ignored for Manager-type tasks, which always go to the Employee's Manager. If blank, the template's owner is used.</description>
+    <inlineHelpText>Who should own this task for every new hire. Leave blank to use the template owner. Not used for Manager tasks.</inlineHelpText>
+    <label>Default Assignee</label>
+    <type>Lookup</type>
+    <referenceTo>User</referenceTo>
+    <relationshipLabel>Default Template Tasks</relationshipLabel>
+    <relationshipName>Default_Template_Tasks</relationshipName>
+    <deleteConstraint>SetNull</deleteConstraint>
+    <required>false</required>
+</CustomField>

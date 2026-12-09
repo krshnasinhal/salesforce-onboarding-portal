@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SharingRules xmlns="http://soap.sforce.com/2006/04/metadata">
+    <sharingOwnerRules>
+        <fullName>Share_with_Onboarding_HR</fullName>
+        <accessLevel>Edit</accessLevel>
+        <description>Only the Onboarding HR group can edit templates; everyone else has Read via the org-wide default.</description>
+        <label>Share with Onboarding HR</label>
+        <sharedTo>
+            <group>Onboarding_HR</group>
+        </sharedTo>
+        <sharedFrom>
+            <allInternalUsers></allInternalUsers>
+        </sharedFrom>
+    </sharingOwnerRules>
+</SharingRules>

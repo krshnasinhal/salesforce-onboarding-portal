@@ -3,33 +3,37 @@
  * each Employee's Department to an Onboarding_Template__c and cloning its
  * Template_Task__c children.
  *
- * Runs on Employee insert and on a Department change (see EmployeeTrigger).
+ * Called by EmployeeTriggerHandler on insert and when an Employee's
+ * Department changes.
  *
  * Bulk-safe: handles any number of Employees in a single trigger invocation
- * with a fixed number of SOQL queries (no queries inside loops).
+ * with a fixed number of SOQL queries and one DML statement.
  *
- * Template selection: when a Department has more than one
- * template, only Active templates are considered and the highest Version__c
- * wins, so templates can evolve without breaking historical data.
+ * Template selection: when a Department has more than one template, only
+ * Active templates are considered and the highest Version__c wins, so
+ * templates can evolve without breaking historical data.
  *
- * Duplicate guard: tasks are only created if the Employee
- * doesn't already have a task with that name, so changing an Employee's
- * Department adds the new department's tasks without duplicating existing ones.
+ * Task owner: every generated task gets an Assigned_To__c user (see
+ * resolveAssignee), who receives the task emails.
+ *
+ * Duplicate guard: tasks are only created if the Employee doesn't already
+ * have a task with that name, so changing an Employee's Department adds the
+ * new department's tasks without duplicating existing ones.
  */
 public with sharing class OnboardingTaskGenerator {
 
     /**
-     * Entry point called by EmployeeTrigger. For each Employee with a
-     * Department that has a matching active template, generates the
-     * corresponding Onboarding_Task__c records (skipping any the Employee
-     * already has) and inserts them.
+     * For each Employee with a Department that has a matching active template
+     * and a Joining Date, generates the corresponding Onboarding_Task__c
+     * records (skipping any the Employee already has) and inserts them in a
+     * single DML statement.
      *
-     * @param newEmployees Employee__c records from trigger context to process
+     * @param employees Employee__c records to process (from trigger context)
      */
-    public static void generateTasksForEmployees(List<Employee__c> newEmployees) {
+    public static void generateTasksForEmployees(List<Employee__c> employees) {
         // 1. Collect distinct departments from the incoming Employees.
         Set<String> departments = new Set<String>();
-        for (Employee__c emp : newEmployees) {
+        for (Employee__c emp : employees) {
             if (String.isNotBlank(emp.Department__c)) {
                 departments.add(emp.Department__c);
             }
@@ -42,8 +46,9 @@ public with sharing class OnboardingTaskGenerator {
         Map<String, Onboarding_Template__c> templateByDepartment =
             new Map<String, Onboarding_Template__c>();
         for (Onboarding_Template__c tmpl : [
-            SELECT Id, Department__c, Active__c, Version__c,
-                   (SELECT Id, Name, Task_Type__c, Days_to_Complete__c FROM Template_Tasks__r)
+            SELECT Id, OwnerId, Department__c, Active__c, Version__c,
+                   (SELECT Id, Name, Task_Type__c, Days_to_Complete__c, Default_Assignee__c
+                    FROM Template_Tasks__r)
             FROM Onboarding_Template__c
             WHERE Department__c IN :departments
               AND Active__c = true
@@ -58,7 +63,7 @@ public with sharing class OnboardingTaskGenerator {
         // 3. Find task names each Employee already has, so a Department
         //    change doesn't recreate tasks they already have.
         Set<Id> employeeIds = new Set<Id>();
-        for (Employee__c emp : newEmployees) {
+        for (Employee__c emp : employees) {
             employeeIds.add(emp.Id);
         }
         Map<Id, Set<String>> existingTaskNamesByEmployee = new Map<Id, Set<String>>();
@@ -76,7 +81,7 @@ public with sharing class OnboardingTaskGenerator {
         // 4. Build tasks for each Employee whose Department has a template, skipping duplicates.
         List<Onboarding_Task__c> tasksToInsert = new List<Onboarding_Task__c>();
 
-        for (Employee__c emp : newEmployees) {
+        for (Employee__c emp : employees) {
             Onboarding_Template__c tmpl = templateByDepartment.get(emp.Department__c);
             if (tmpl == null || tmpl.Template_Tasks__r == null || tmpl.Template_Tasks__r.isEmpty()) {
                 continue; // no active template for this department yet
@@ -93,20 +98,45 @@ public with sharing class OnboardingTaskGenerator {
                 if (alreadyHas.contains(templateTask.Name)) {
                     continue; // already has this task, don't duplicate
                 }
-                Onboarding_Task__c newTask = new Onboarding_Task__c();
-                newTask.Name = templateTask.Name;
-                newTask.Task_Type__c = templateTask.Task_Type__c;
-                newTask.Status__c = 'Not Started';
-                newTask.Employee__c = emp.Id;
                 Integer daysToComplete = templateTask.Days_to_Complete__c != null
                     ? Integer.valueOf(templateTask.Days_to_Complete__c) : 0;
-                newTask.Due_Date__c = emp.Joining_Date__c.addDays(daysToComplete);
-                tasksToInsert.add(newTask);
+                tasksToInsert.add(new Onboarding_Task__c(
+                    Name = templateTask.Name,
+                    Task_Type__c = templateTask.Task_Type__c,
+                    Status__c = 'Not Started',
+                    Employee__c = emp.Id,
+                    Due_Date__c = emp.Joining_Date__c.addDays(daysToComplete),
+                    Assigned_To__c = resolveAssignee(templateTask, tmpl, emp)
+                ));
             }
         }
 
         if (!tasksToInsert.isEmpty()) {
-            insert tasksToInsert;
+            // System mode: tasks are created by the automation, so the HR user
+            // creating the Employee doesn't need Create access on tasks.
+            insert as system tasksToInsert;
         }
+    }
+
+    /**
+     * Decides who owns a generated task:
+     *  1. Manager-type tasks go to the Employee's Manager.
+     *  2. Otherwise, the template task's Default Assignee (e.g. the IT admin).
+     *  3. Otherwise, the template's owner (the HR user who maintains it).
+     *
+     * @param templateTask Template task being cloned
+     * @param tmpl         Template the task belongs to
+     * @param emp          Employee the task is for
+     * @return Id of the User to assign the task to
+     */
+    @TestVisible
+    private static Id resolveAssignee(Template_Task__c templateTask, Onboarding_Template__c tmpl, Employee__c emp) {
+        if (templateTask.Task_Type__c == 'Manager' && emp.Manager__c != null) {
+            return emp.Manager__c;
+        }
+        if (templateTask.Default_Assignee__c != null) {
+            return templateTask.Default_Assignee__c;
+        }
+        return tmpl.OwnerId;
     }
 }

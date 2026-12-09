@@ -7,5 +7,5 @@
     <relationshipLabel>Onboarding Tasks</relationshipLabel>
     <relationshipName>Onboarding_Tasks</relationshipName>
     <reparentableMasterDetail>false</reparentableMasterDetail>
-    <writeRequiresMasterRead>false</writeRequiresMasterRead>
+    <writeRequiresMasterRead>true</writeRequiresMasterRead>
 </CustomField>

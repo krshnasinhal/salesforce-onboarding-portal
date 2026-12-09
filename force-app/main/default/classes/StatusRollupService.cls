@@ -2,8 +2,14 @@
  * Rolls up Onboarding_Task__c completion onto the parent Employee__c.Status__c.
  * An Employee is flipped to "Onboarded" only when it has at least one task
  * and every one of its tasks is Completed.
+ *
+ * Declared "without sharing" and updates "as system" on purpose: the task that triggers the roll-up
+ * is usually completed by a Manager or IT user, who only has Read access to
+ * the Employee. The status change is a system consequence of their task
+ * update, not an edit they are making to the Employee, so it must not fail on
+ * their record access. It only ever touches Status__c and Onboarded_Date__c.
  */
-public with sharing class StatusRollupService {
+public without sharing class StatusRollupService {
 
     /**
      * Checks each given Employee's tasks and, if all are Completed, sets the
@@ -53,7 +59,8 @@ public with sharing class StatusRollupService {
         }
 
         if (!employeesToUpdate.isEmpty()) {
-            update employeesToUpdate;
+            // System mode: the user who completed the task usually can't edit the Employee.
+            update as system employeesToUpdate;
         }
     }
 }

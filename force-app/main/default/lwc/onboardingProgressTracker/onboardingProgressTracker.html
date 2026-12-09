@@ -1,5 +1,13 @@
 <template>
     <lightning-card title="Onboarding Progress" icon-name="standard:checklist">
+        <lightning-button-icon
+            slot="actions"
+            icon-name="utility:refresh"
+            alternative-text="Refresh"
+            title="Refresh"
+            onclick={handleRefresh}
+        ></lightning-button-icon>
+
         <div class="slds-p-horizontal_medium slds-p-bottom_medium">
 
             <template lwc:if={error}>
@@ -23,16 +31,32 @@
                             <thead>
                                 <tr class="slds-line-height_reset">
                                     <th scope="col">Task</th>
+                                    <th scope="col">Assigned To</th>
                                     <th scope="col">Due Date</th>
                                     <th scope="col">Status</th>
+                                    <th scope="col"><span class="slds-assistive-text">Action</span></th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <template for:each={group.tasks} for:item="task">
                                     <tr key={task.Id}>
                                         <td>{task.Name}</td>
+                                        <td>{task.assignedToName}</td>
                                         <td>{task.Due_Date__c}</td>
                                         <td><span class={task.badgeClass}>{task.Status__c}</span></td>
+                                        <td>
+                                            <template lwc:if={task.isOpen}>
+                                                <lightning-button-icon
+                                                    icon-name="utility:check"
+                                                    alternative-text="Mark complete"
+                                                    title="Mark complete"
+                                                    size="small"
+                                                    data-id={task.Id}
+                                                    disabled={task.isSaving}
+                                                    onclick={handleMarkComplete}
+                                                ></lightning-button-icon>
+                                            </template>
+                                        </td>
                                     </tr>
                                 </template>
                             </tbody>

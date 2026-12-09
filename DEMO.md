@@ -12,6 +12,9 @@ erDiagram
     Employee__c ||--o{ Document__c : "Lookup"
     Onboarding_Template__c ||--o{ Template_Task__c : "Master-Detail"
     Onboarding_Template__c ||..o{ Employee__c : "matched by Department"
+    User ||--o{ Onboarding_Task__c : "Assigned To"
+    User ||--o{ Template_Task__c : "Default Assignee"
+    User ||--o{ Employee__c : "Manager"
 
     Employee__c {
         Text Name
@@ -27,6 +30,7 @@ erDiagram
         Picklist Task_Type__c
         Picklist Status__c
         Date Due_Date__c
+        Lookup Assigned_To__c
     }
     Onboarding_Template__c {
         Text Name
@@ -38,6 +42,7 @@ erDiagram
         Text Name
         Picklist Task_Type__c
         Number Days_to_Complete__c
+        Lookup Default_Assignee__c
     }
     Document__c {
         Text Name
@@ -46,10 +51,11 @@ erDiagram
 
 | Relationship | Type | Reason |
 |---|---|---|
-| Onboarding Task → Employee | Master-Detail | A task has no meaning without its employee; it inherits sharing and is deleted with the employee. |
+| Onboarding Task → Employee | Master-Detail | A task has no meaning without its employee; it inherits the employee's sharing and is deleted with it. |
 | Template Task → Onboarding Template | Master-Detail | A template task only exists as part of a template. |
 | Document → Employee | Lookup | Documents may need to be retained for compliance even if the employee record is removed. |
 | Onboarding Template ↔ Employee | Matched by Department | Templates are resolved at runtime, so HR can change templates without touching employee records. |
+| Onboarding Task → User (Assigned To) | Lookup | The person responsible for the task: receives its emails and gets access to the employee. |
 
 ### Why a custom object for onboarding tasks instead of the standard Task?
 
@@ -61,21 +67,58 @@ erDiagram
 | Reporting | Limited Activity report types | Own report type (used by *Open Overdue Tasks by Type*) |
 | Separation from sales work | Mixed into users' *My Tasks*, calendar and activity timelines | Isolated onboarding checklist |
 
-**Trade-off:** the custom object gives up Task's built-in reminders, *My Tasks* list and mobile notifications. These are replaced by `OnboardingEmailService` (new-task emails to the Manager) and `OnboardingReminderScheduler` (reminders 2 days before the due date).
+**Trade-off:** the custom object gives up Task's built-in reminders, *My Tasks* list and mobile notifications. These are replaced by `OnboardingEmailService` (emails to each task's owner) and `OnboardingReminderScheduler` (reminders 2 days before the due date).
+
+---
+
+## Who owns each task
+
+Every Onboarding Task has an **Assigned To** user, set when the task is generated:
+
+| Task type | Assigned to |
+|---|---|
+| Manager | The employee's **Manager** |
+| HR / IT / Admin | The template task's **Default Assignee** (e.g. the IT admin for *Provision Laptop*) |
+| Any type, no Default Assignee | The **template owner** (the HR user who maintains the template) |
+
+Tasks HR adds by hand without an owner default to the Manager (Manager tasks) or to the person creating them. HR can reassign any task by changing **Assigned To**; the new owner is emailed and gets access to the employee.
+
+---
+
+## Sharing and security
+
+| Object | Org-wide default | Who else gets access |
+|---|---|---|
+| Employee | **Private** | *Onboarding HR* group: Read/Write on all (sharing rule). The employee's Manager and every task owner: Read on **that employee only** (Apex managed sharing, `EmployeeSharingService`). |
+| Onboarding Task | Controlled by Parent | Follows the Employee. "Read on master is enough to write", so a Manager or IT user can complete their tasks with only Read on the employee. |
+| Onboarding Template | Public Read Only | *Onboarding HR* group: Read/Write (sharing rule). |
+| Template Task | Controlled by Parent | Follows the template. |
+| Document | **Private** | *Onboarding HR* group: Read/Write (sharing rule). |
+
+Access is recalculated automatically when an employee is created, their Manager changes, or a task is assigned or reassigned. A replaced Manager or previous task owner loses access.
+
+| Permission set | For | Object access |
+|---|---|---|
+| `Onboarding_Portal_Access` (HR) | HR / onboarding admins (also add them to the *Onboarding HR* group) | Full CRUD on onboarding objects, including templates |
+| `Onboarding_Manager_Access` | Managers and other task owners (IT) | Read Employees, read/edit Onboarding Tasks, progress tracker. No template access |
+
+Neither permission set grants View All Records.
+
+**Steps:** Log in as (or use *Login As*) a Manager → the Employees tab shows only the new hires they manage or own a task for.
 
 ---
 
 ## 1. Task generation on employee creation
 
-**Steps:** Create an Employee (via the HR intake Screen Flow or **New**) with a Department that has an active template and a Joining Date.
+**Steps:** Create an Employee (via the HR intake Screen Flow or **New**) with a Department that has an active template.
 
 **Expected:**
 - Onboarding Tasks are created from the department's template
 - Due Date = Joining Date + the template task's *Days to Complete*
+- Each task has an **Assigned To** owner (see *Who owns each task*)
 - Employee Status changes from *Offer Accepted* → **In Progress**
-- The LWC progress tracker shows tasks grouped by type with a progress bar
 
-Implemented in `EmployeeTrigger` → `OnboardingTaskGenerator` (bulkified Apex trigger).
+Implemented in `EmployeeTrigger` → `EmployeeTriggerHandler` → `OnboardingTaskGenerator` (bulkified: fixed number of queries, one insert).
 
 ---
 
@@ -85,7 +128,30 @@ Collects the new hire's details (Department as a picklist choice set) and create
 
 ---
 
-## 3. Status roll-up
+## 3. Email notifications
+
+- **New tasks:** each task owner gets **one email listing all of their new tasks**, not one email per task. A new hire with 10 tasks owned by HR, IT and the Manager produces 3 emails, one per person.
+- **Reminders:** a daily scheduled job (`OnboardingReminderScheduler`) finds tasks still *Not Started* and due in 2 days, and sends each owner one reminder listing them.
+- **Reassignment:** the new owner is emailed.
+
+Emails are sent to the owner's User record (`setTargetObjectId`), which doesn't use the org's daily email limit.
+
+**Steps:** Create an employee → check the inboxes of the Manager, the IT Default Assignee and the template owner.
+
+---
+
+## 4. Live progress tracker
+
+The tracker on the Employee page updates without reloading the page:
+- **Mark complete** (✓) on a task in the tracker → the bar updates immediately, and the Employee's Status in the page header updates when the last task is completed.
+- Change a task's Status in the **Onboarding Tasks related list** (inline edit or Edit) → the tracker updates.
+- A **Refresh** button is also available.
+
+`getProgress` is cacheable, so the component calls `refreshApex` when the page's Refresh View runs (`registerRefreshHandler`), when Lightning Data Service reports a change to the employee's tasks (`getRelatedListRecords`), and after its own update (`updateRecord` + `notifyRecordUpdateAvailable`).
+
+---
+
+## 5. Status roll-up
 
 **Steps:** Mark all of an employee's tasks **Completed**.
 
@@ -98,7 +164,7 @@ Implemented in `OnboardingTaskTrigger` → `OnboardingTaskTriggerHandler` → `S
 
 ---
 
-## 4. Department change
+## 6. Department change
 
 **Steps:**
 1. Create an Employee with Department **Sales** → Sales tasks are created.
@@ -109,68 +175,68 @@ Implemented in `OnboardingTaskTrigger` → `OnboardingTaskTriggerHandler` → `S
 - After step 2: Sales tasks **plus** Engineering tasks
 - After step 3: no new tasks, no duplicates
 
-**Design:**
-- The trigger now runs on update, but only for employees whose Department actually changed.
-- Existing tasks are kept rather than deleted, so completed work isn't lost.
-- A duplicate guard skips any task the employee already has (matched on task name).
+Existing tasks are kept rather than deleted, so completed work isn't lost. A duplicate guard skips any task the employee already has (matched on task name).
 
 ---
 
-## 5. Template versioning
+## 7. Joining Date change
 
-Onboarding Template now has **Version** and **Active** fields. The generator only uses active templates and selects the **highest version** per department, so a new checklist version can be rolled out without editing the old one or affecting existing employees.
+**Steps:** On an employee with tasks, complete one task, then move the **Joining Date** a week later.
+
+**Expected:**
+- Every task that isn't Completed moves **7 days later**
+- The completed task keeps its original due date
+- Moving the date earlier moves open tasks earlier
+
+Tasks are shifted by the number of days the start date moved (`OnboardingDueDateService`), so a due date HR adjusted by hand keeps its position relative to the start date.
+
+---
+
+## 8. Manager change
+
+**Steps:** Change an employee's **Manager**.
+
+**Expected:**
+- Open Manager tasks move to the new Manager, who is emailed
+- The new Manager can see the employee; the previous Manager no longer can
+
+---
+
+## 9. Template versioning
+
+Onboarding Template has **Version** and **Active** fields. The generator only uses active templates and selects the **highest version** per department, so a new checklist version can be rolled out without editing the old one or affecting existing employees.
 
 **Steps:** Create a second Engineering template with Version = 2 and a different task list, then create a new Engineering employee → they receive the v2 tasks.
 
 ---
 
-## 6. Role-based permission sets
-
-| Permission set | For | Access |
-|---|---|---|
-| `Onboarding_Portal_Access` (HR) | HR / onboarding admins | Full CRUD on onboarding objects, including maintaining templates (incl. Active / Version fields) |
-| `Onboarding_Manager_Access` | Managers | Read Employees, read/edit Onboarding Tasks, access to the progress tracker. No template access |
-
-**Neither permission set grants View All Records.** Record visibility now comes from org-wide defaults and sharing instead of a blanket override; Onboarding Tasks and Template Tasks inherit visibility from their parent (Controlled by Parent).
-
----
-
-## 7. Reports, dashboard and notifications
+## 10. Reports and dashboard
 
 - **HR Onboarding Dashboard**
   - *Open Overdue Tasks by Type*
   - *Average Time-to-Onboard by Department* (`Onboarded_Date__c − Joining_Date__c`)
-- **Email** to the employee's Manager when tasks are created (`OnboardingEmailService`)
-- **Scheduled reminder** for tasks due in 2 days (`OnboardingReminderScheduler`)
+- The dashboard runs as **the logged-in user**, so each viewer sees only the data their sharing allows. Its folder is shared with the *Onboarding HR* group, not with a named user, so the metadata deploys to any org.
 
 ---
 
-## 8. Code quality and tests
+## 11. Code quality and tests
 
-- ApexDoc on every Apex class, trigger and test method
+- Trigger → handler → service structure; ApexDoc on every class, trigger and method
 - No SOQL or DML inside loops
-- New test: `testDepartmentChange_addsNewTasksWithoutDuplicates`
-- Bulk test: `testBulkInsert` (50 employees in one transaction)
+- All metadata on one API version (67.0)
+
+| Test class | Covers |
+|---|---|
+| `OnboardingTaskGeneratorTest` | Generation, no template, bulk (50 hires), department change, task owners, Joining Date shifts, Manager change |
+| `OnboardingEmailServiceTest` | One email per owner, grouping across hires, reminders, suppression |
+| `EmployeeSharingServiceTest` | Manager/owner access, a Manager sees only their own hires, a Manager can complete tasks with Read access |
+| `OnboardingTaskTriggerHandlerTest` | Default owners for hand-made tasks, reassignment |
+| `StatusRollupServiceTest` | Onboarded roll-up |
+| `OnboardingProgressControllerTest` | Tracker data |
+| `OnboardingReminderSchedulerTest` | Scheduled reminders |
 
 Run tests:
 
 ```
 sf apex run test --code-coverage --result-format human --wait 10
 ```
-
-| Class | Coverage |
-|---|---|
-| OnboardingTaskGenerator | 96% |
-| EmployeeTrigger | 100% |
-| OnboardingProgressController | 100% |
-| OnboardingReminderScheduler | 100% |
-| OnboardingTaskTrigger | 100% |
-| OnboardingTaskTriggerHandler | 96% |
-| StatusRollupService | 93% |
-| OnboardingEmailService | 91% |
-
----
-
-## Included metadata
-
-The HR intake Flow, both reports and the dashboard are included in the repo under `force-app/main/default/flows`, `reports` and `dashboards`.
